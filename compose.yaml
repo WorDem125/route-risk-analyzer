@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: route-risk-postgres
+    environment:
+      POSTGRES_DB: route_risk
+      POSTGRES_USER: route_risk
+      POSTGRES_PASSWORD: route_risk
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./sql/002_indexes.sql:/docker-entrypoint-initdb.d/002_indexes.sql:ro
+      - ./sql/003_views.sql:/docker-entrypoint-initdb.d/003_views.sql:ro
+      - ./sql/004_segment_labels.sql:/docker-entrypoint-initdb.d/004_segment_labels.sql:ro
+      - ./sql/006_inference_store.sql:/docker-entrypoint-initdb.d/006_inference_store.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U route_risk -d route_risk"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: .
+    container_name: route-risk-api
+    environment:
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DB: route_risk
+      PG_USER: route_risk
+      PG_PASSWORD: route_risk
+      PG_SCHEMA: public
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  streamlit:
+    build: .
+    container_name: route-risk-ui
+    command: ["streamlit", "run", "streamlit/streamlit_maps.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    environment:
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DB: route_risk
+      PG_USER: route_risk
+      PG_PASSWORD: route_risk
+      PG_SCHEMA: public
+      STREAMLIT_API_BASE_URL: http://api:8000
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  postgres_data:
